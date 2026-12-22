@@ -57,7 +57,26 @@ h2{display:flex;justify-content:space-between;font-size:20px;margin:18px 0 8px}h
 <button id="cosbtn">Cosmetics and emotes</button><h2>Classes <span><b id="coins">0</b> coins</span></h2><div id="cards"></div><button id="buyshield"></button>
 <details class="panel"><summary>Controls</summary><p>Touch: drag the left side to move, the right side to look. Keyboard: WASD, click to lock the mouse, Space for jet, hold Shift to boost sideways, E or right-click to grapple, Q for shield, F for class power, 1 2 3 for hands in banana tag. Controller: left stick move, right stick look, A jet, RT grapple, LT or B boost, X class power, Y shield, bumpers change hands. In the menu, D-pad to move, A to select, Start to play as runner.</p></details></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+// online play goes through a public relay, so it works between different networks
+if(window.mqtt)window.Peer=class{
+ constructor(id){this.id=id||'c'+Math.random().toString(36).slice(2,12);this.h={};this.links={};this.dead=false;let ready=false;
+  const c=this.client=mqtt.connect(window.RELAY_URL||'wss://broker.emqx.io:8084/mqtt',{connectTimeout:8000});
+  c.on('connect',()=>c.subscribe('lavadome-relay/'+this.id,()=>{if(!ready){ready=true;this.h.open?.(this.id)}}));
+  this.giveUp=setTimeout(()=>{if(!ready)this.h.error?.({type:'could not reach the relay server'})},10000);
+  c.on('message',(topic,raw)=>{let m;try{m=JSON.parse(raw)}catch(e){return}if(this.dead||!m)return;let l=this.links[m.from];
+   if(m.type=='connect'){l=this.link(m.from);l.open=true;this.h.connection?.(l);this.post(m.from,'accept');return}
+   if(!l)return;l.seen=Date.now();
+   if(m.type=='accept'&&!l.open){l.open=true;clearTimeout(l.wait);l.h.open?.()}else if(m.type=='data')l.h.data?.(m.data);else if(m.type=='close')this.drop(l)});
+  this.beat=setInterval(()=>{for(const l of Object.values(this.links))if(l.open){this.post(l.peer,'ping');if(Date.now()-l.seen>12000)this.drop(l)}},2000)}
+ post(to,type,data){this.client.publish('lavadome-relay/'+to,JSON.stringify({from:this.id,type,data}))}
+ link(peer){const l={peer,open:false,seen:Date.now(),h:{},on:(e,f)=>l.h[e]=f,send:d=>this.post(peer,'data',d)};return this.links[peer]=l}
+ drop(l){delete this.links[l.peer];l.open=false;clearTimeout(l.wait);l.h.close?.()}
+ connect(to){const l=this.link(to);this.post(to,'connect');l.wait=setTimeout(()=>{if(!this.dead)this.h.error?.({type:'peer-unavailable'})},8000);return l}
+ on(e,f){this.h[e]=f}
+ destroy(){this.dead=true;clearInterval(this.beat);clearTimeout(this.giveUp);for(const l of Object.values(this.links)){clearTimeout(l.wait);this.post(l.peer,'close')}this.client.end()}};
+</script>
 <script>
 const $=id=>document.getElementById(id),V=THREE.Vector3,rnd=(a,b)=>a+Math.random()*(b-a);
 let R=60;const big=()=>Math.max(1,R/60);const ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,1.5));document.body.prepend(ren.domElement);
@@ -877,7 +896,7 @@ $('host').onclick=()=>{leave();const code=Math.random().toString(36).slice(2,7).
   c.on('data',m=>{if(m.k=='hi'){players.set(c.peer,String(m.name).slice(0,12));looks.set(c.peer,safeLook(m.look));roster();send(lobbyMsg())}else if(m.k=='ready'){m.on?ready.add(c.peer):ready.delete(c.peer);send(lobbyMsg())}else if(m.k=='emote'){showEmote(c.peer,m.e);send({k:'emote',id:c.peer,e:m.e},c.peer)}else if(m.k=='s'){m.id=c.peer;got(m);send(m,c.peer)}});
   c.on('close',()=>{conns.delete(c.peer);players.delete(c.peer);looks.delete(c.peer);ready.delete(c.peer);const a=find(c.peer);if(a)a.out=true;send({k:'gone',id:c.peer});if(peer){roster();send(lobbyMsg())}})})};
 $('join').onclick=()=>{const code=$('rcode').value.trim().toUpperCase();if(!code)return say('Type the room code first.');leave();peer=make();if(!peer)return;say('Joining…');
- peer.on('error',e=>say(e.type=='peer-unavailable'?'No room with that code.':'Connection problem: '+e.type));
+ peer.on('error',e=>say(e.type=='peer-unavailable'?'No room with that code. Check it, and keep the host’s game open.':'Connection problem: '+e.type));
  peer.on('open',id=>{myId=id;const c=peer.connect('lavadome-'+code,{reliable:true});conns.set('host',c);
   c.on('open',()=>{rb.style.display='';c.send({k:'hi',name:name(),look:myLook()})});c.on('data',onHost);
   c.on('close',()=>{if(!peer)return;if(net&&playing)end('The host left.');leave();say('The host left.')})})};
@@ -916,4 +935,42 @@ function tick(dt){
 $('go').onclick=()=>{if(players.size<2)return say('Room code: '+peer.code+'. Waiting for a friend to join.');const list=[...players],themes=['normal','summer','winter','underground','sky','space','underwater','metallic','banana'],v=$('theme').value;
  const m={k:'start',list,seed:1+Math.floor(Math.random()*1e9),theme:v=='random'?themes[Math.floor(Math.random()*9)]:v,tagger:list[Math.floor(Math.random()*list.length)][0]};send(m);launch(m)};
 })();
-</script></body></html>
+</script><script>
+// locker: lobby theming, saved name and a backup code
+(()=>{
+try{navigator.storage?.persist?.()}catch(e){}
+const st=$('studio'),panel=$('spanel');
+const bar=$('tabc').parentElement;bar.id='ltabs';
+const tp=document.createElement('button');tp.id='tabp';tp.textContent='Profile';bar.append(tp);
+const title=document.createElement('h1');title.id='ltitle';title.textContent='Locker';st.prepend(title);
+const pp=document.createElement('div');pp.id='ppane';pp.innerHTML='<label>Player name <input id="lname" maxlength="12" placeholder="You"></label><small>Your name, cosmetics, emotes and emote wheel are saved in this browser. Clearing site data erases them, so copy a backup code to keep them safe or move them to another copy of the game.</small><div class="row"><button id="bget">Get backup code</button><button id="bput">Restore from code</button></div><textarea id="bcode" rows="4" placeholder="Backup code"></textarea><div id="bnote"></div>';
+$('epane').after(pp);
+const show=p=>{pp.style.display=p?'flex':'none';tp.className=p?'on':'';if(p){$('cpane').style.display=$('epane').style.display='none';$('tabc').className=$('tabe').className=''}};
+tp.onclick=()=>show(true);for(const id of['tabc','tabe'])$(id).addEventListener('click',()=>show(false));show(false);
+$('done').textContent='Back to lobby';$('done').addEventListener('click',()=>{$('tabc').click()});
+const setName=v=>{save.name=String(v||'').slice(0,12);$('lname').value=save.name;if($('pname'))$('pname').value=save.name;keep()};
+setName(save.name);$('lname').oninput=e=>{save.name=e.target.value.slice(0,12);if($('pname'))$('pname').value=save.name;keep()};
+$('pname')?.addEventListener('input',e=>setName(e.target.value));
+const src=partySource;partySource=()=>src().map(p=>p.id=='me'?{...p,name:save.name||'You'}:p);
+const say=t=>$('bnote').textContent=t;
+$('bget').onclick=()=>{const data={name:save.name,cos:save.cos,wear:save.wear,emotes:save.emotes,wheel:save.wheel};
+ $('bcode').value='LDTB:'+btoa(unescape(encodeURIComponent(JSON.stringify(data))));$('bcode').select();
+ const manual=()=>say('Select the code and copy it.');try{navigator.clipboard.writeText($('bcode').value).then(()=>say('Backup code copied. Keep it somewhere safe.'),manual)}catch(e){manual()}};
+$('bput').onclick=()=>{try{const t=$('bcode').value.replace(/\s/g,'');if(!t.startsWith('LDTB:')||t.length>500000)throw 0;const d=JSON.parse(decodeURIComponent(escape(atob(t.slice(5)))));
+ const merge=(mine,theirs)=>[...mine.filter(a=>!theirs.some(b=>b.n==a.n)),...theirs];
+ save.cos=merge(save.cos,safe(d.cos));save.emotes=merge(save.emotes,(Array.isArray(d.emotes)?d.emotes:[]).flatMap(e=>{try{return[cleanE(e)]}catch(x){return[]}}));
+ if(Array.isArray(d.wear))save.wear=d.wear.map(String).slice(-3);if(Array.isArray(d.wheel)&&d.wheel.length==8)save.wheel=d.wheel.map(String);setName(d.name);
+ $('tabc').click();show(true);say('Restored.')}catch(e){say('That code didn’t work. Paste the whole thing, starting with LDTB:')}};
+// same sunset backdrop and platform as the lobby
+const c=document.createElement('canvas');c.width=4;c.height=256;const g=c.getContext('2d'),gr=g.createLinearGradient(0,0,0,256);[[0,'#120c33'],[.5,'#4a2a7a'],[.72,'#e0607a'],[.8,'#ff8a30'],[1,'#3a0d05']].forEach(q=>gr.addColorStop(...q));g.fillStyle=gr;g.fillRect(0,0,4,256);bs.background=new THREE.CanvasTexture(c);
+const pad=new THREE.Mesh(new THREE.CylinderGeometry(1,1.15,.25,32),mat('#2a2150'));pad.position.y=-1.1;const ring=new THREE.Mesh(new THREE.TorusGeometry(1,.06,8,40),new THREE.MeshBasicMaterial({color:0x3ee6e0}));ring.rotation.x=Math.PI/2;ring.position.y=-.97;bs.add(pad,ring);
+})();
+</script>
+<style>#ltitle{position:fixed;left:0;right:0;top:calc(8px + env(safe-area-inset-top,0px));margin:0;text-align:center;text-transform:uppercase;font-size:34px;pointer-events:none;color:#ffd23f;text-shadow:0 4px 0 #7a1d00,0 0 18px #ff6a0088}
+#spanel{background:linear-gradient(#1d1650f5,#0b0f33fa);border-top:3px solid #ffd23f;border-radius:20px 20px 0 0;width:100%;max-width:680px;margin:0 auto;box-sizing:border-box}
+#spanel #ltabs{position:sticky;top:-10px;z-index:1;background:#1d1650;justify-content:center}
+#spanel #ltabs button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:#fff;font-weight:700;text-transform:uppercase}#spanel #ltabs button.on{color:#ffd23f;border-color:#ffd23f}
+#spanel button{border:2px solid #ffffff2e;border-radius:12px;background:#0b0f33b3}#spanel button.on{border-color:#ffd23f;background:linear-gradient(#ffd23f33,#ff4f9a33);color:#fff}
+#ward,#elist{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:6px}#ward .row,#elist .row{margin:0!important;padding:8px;background:#ffffff0d;border:2px solid #ffffff1f;border-radius:14px;align-content:flex-start}#ward .row button:first-child,#elist .row button:first-child{width:100%;font-weight:700;min-height:44px}
+#spanel #done{background:linear-gradient(#7ffcf6,#20c4c0);color:#141b3a;font-weight:700;text-transform:uppercase;padding:13px;border:0}
+#ppane{display:none;flex-direction:column;gap:10px}</style></body></html>
