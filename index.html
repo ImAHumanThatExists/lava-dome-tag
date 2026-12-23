@@ -245,7 +245,7 @@ for(const[id,set]of[['jet',v=>jetBtn=v],['hook',v=>hookBtn=v],['boost',v=>boostB
 $('shield').onpointerdown=()=>wantShield=true;$('power').onpointerdown=()=>wantPower=true;
 const ptr={},c=ren.domElement;
 oncontextmenu=e=>e.preventDefault();
-c.onpointerdown=e=>{if(e.pointerType=='mouse'){if(e.button==2)hookBtn=true;try{c.requestPointerLock()?.catch?.(()=>{})}catch(x){}}c.setPointerCapture(e.pointerId);ptr[e.pointerId]={x:e.clientX,y:e.clientY,move:e.pointerType=='touch'&&e.clientX<innerWidth/2}};
+c.onpointerdown=e=>{if(e.pointerType=='mouse'){if(e.button==2)hookBtn=true;try{c.requestPointerLock()?.catch?.(()=>{})}catch(x){}}try{if(!document.pointerLockElement)c.setPointerCapture(e.pointerId)}catch(x){}ptr[e.pointerId]={x:e.clientX,y:e.clientY,move:e.pointerType=='touch'&&e.clientX<innerWidth/2}};
 addEventListener('mousemove',e=>{if(document.pointerLockElement!=c)return;yaw-=e.movementX*.003*look();pitch=Math.max(-1.3,Math.min(1.3,pitch-e.movementY*.003*look()*flip()))});
 addEventListener('mouseup',e=>{if(e.button==2)hookBtn=false});
 c.onpointermove=e=>{if(document.pointerLockElement==c)return;const p=ptr[e.pointerId];if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;
@@ -400,7 +400,7 @@ function input(a){
  if(wantPower)power(a);
  wantShield=wantPower=false;
  return{dir,jet:jetBtn||keys.Space||pad.jet,boost:boostBtn||keys.ShiftLeft||keys.ShiftRight||pad.boost}}
-const dbg={};let lt=0,adapt=1;
+const dbg={};let ranked=false;let lt=0,adapt=1;
 let net=null,online=false;
 function step(a,dt){
  if(a.remote){a.stun-=dt;const n=a.net;if(n){const ahead=Math.min(.2,(performance.now()-n.at)/1000),goal=n.p.clone().addScaledVector(n.v,ahead);if(a.m.position.distanceTo(goal)>12)a.m.position.copy(goal);else a.m.position.lerp(goal,Math.min(1,dt*12));a.v.copy(n.v);a.m.rotation.y=n.r;a.flame.visible=n.f;a.ground=n.g;a.shield=n.sh?1:0;a.bubble.visible=n.sh}a.rope.visible=false;return}
@@ -421,9 +421,9 @@ function step(a,dt){
  a.v.clampLength(0,32);p.addScaledVector(a.v,dt);a.ground=false;
  if(p.y<.9){p.y=.9;a.v.y=0;a.ground=true}
  for(const b of near(p)){const q=p.clone().sub(b.position),o=['x','y','z'].map(n=>b.h[n]+.9-Math.abs(q[n]));
-  if(o.every(v=>v>0)){if(b.wall&&a.v.length()>21){smash(b);continue}const i=o.indexOf(Math.min(...o)),n='xyz'[i],s=Math.sign(q[n])||1;if(a.human&&(n!='y'||s<0)&&Math.abs(a.v[n])>9)a.bump=1;p[n]+=o[i]*s;a.v[n]=0;
+  if(o.every(v=>v>0)){if(b.wall&&a.v.length()>21){smash(b);continue}const i=o.indexOf(Math.min(...o)),n='xyz'[i],s=Math.sign(q[n])||1;if(a.human&&!a.hook&&!(a.yankT>0||a.swing>0)&&(n!='y'||s<0)&&Math.abs(a.v[n])>sp+4)a.bump=Math.abs(a.v[n]);p[n]+=o[i]*s;a.v[n]=0;
    if(n=='y'&&s>0)a.ground=true;else if(!a.human){a.climb=.8;if(n=='y'){a.v.x+=b.h.x*(Math.sign(q.x)||1)*3;a.climb=0}}}}
- if(p.length()>R-1){const n=p.clone().normalize();if(a.human&&a.v.dot(n)>9)a.bump=1;p.copy(n).multiplyScalar(R-1);a.v.addScaledVector(n,-Math.max(0,a.v.dot(n)))}
+ if(p.length()>R-1){const n=p.clone().normalize();if(a.human&&!a.hook&&!(a.yankT>0||a.swing>0)&&a.v.dot(n)>sp+4)a.bump=a.v.dot(n);p.copy(n).multiplyScalar(R-1);a.v.addScaledVector(n,-Math.max(0,a.v.dot(n)))}
  const pad=stations.some(s=>s.position.y>level&&Math.hypot(p.x-s.position.x,p.z-s.position.z)<2.6&&Math.abs(p.y-s.position.y-.8)<2);
  if(mode=='banana'?a.ground||pad:a.tagger?a.ground:pad)a.fuel=Math.min(a.max,a.fuel+70*big()*dt);
  const inLava=t>15&&p.y<level+.8;
@@ -434,7 +434,7 @@ function step(a,dt){
  else if(a.cls=='swimmer'){a.heat=Math.max(0,Math.min(8+3*a.up,a.heat+(inLava?-dt:dt*.7)));if(inLava){a.v.multiplyScalar(1-dt*1.5);a.v.y+=20*dt;if(a.heat<=0&&a.shield<=0)a.out=true}}
  else if(inLava){if((mode=='banana'||!a.tagger)&&a.shield<=0)a.out=true;else{a.v.set(0,28,0);a.fuel=Math.max(a.fuel,a.max*.5)}}
  if(a.v.x*a.v.x+a.v.z*a.v.z>1){const y=Math.atan2(-a.v.x,-a.v.z);if(a.human||diff.turn>=10)a.m.rotation.y=y;else{const d=Math.atan2(Math.sin(y-a.m.rotation.y),Math.cos(y-a.m.rotation.y)),m=diff.turn*1.6*dt;a.m.rotation.y+=Math.max(-m,Math.min(m,d))}}
- const r=a.rope;const end=a.hook||(a.yankT>0&&a.yank.m.position);r.visible=!!end;if(end)r.geometry.setFromPoints([p,end])}
+ const r=a.rope;a.swing=a.hook||a.yankT>0?1.2:a.swing-dt||0;const end=a.hook||(a.yankT>0&&a.yank.m.position);r.visible=!!end;if(end)r.geometry.setFromPoints([p,end])}
 const rc=$('radar'),rg=rc.getContext('2d');
 function animate(dt,time){
  const wire=(g,c)=>new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:c,wireframe:true,fog:false}));
@@ -783,14 +783,14 @@ fun=dt=>{
   const a=actors.find(a=>!a.out&&!a.ice&&a.m.position.distanceTo(o.position)<2.2);if(!a)continue;
   KINDS[o.kind][2](a);spark(o.position,0xffffff,40,9);o.visible=false;o.wait=12;if(a.human)announce(KINDS[o.kind][0]+' '+KINDS[o.kind][1])}
  if(chaos){if((eventLeft-=dt)<=0){chaos='';nextEvent=t+20}}
- else if($('wild').checked&&t>nextEvent){const k=Object.keys(EVENTS);chaos=k[Math.floor(Math.random()*k.length)];eventLeft=10;announce(EVENTS[chaos])}
- for(const a of actors)if(a.headG)a.headG.scale.setScalar(chaos=='heads'?2.3:1)};
+ else if($('wild').checked&&!ranked&&t>nextEvent){const k=Object.keys(EVENTS);chaos=k[Math.floor(Math.random()*k.length)];eventLeft=10;announce(EVENTS[chaos])}
+ for(const a of actors)if(a.headG)a.headG.scale.setScalar((chaos=='heads'?2.3:1)*(a.headSize||1))};
 </script>
 <script>
 // scenery life: one draw call of drifting critters per map
 const LIFE={normal:'🐦',summer:'🦋',winter:'❄️',underground:'🦇',sky:'☁️',space:'🛸',underwater:'🐠',metallic:'🤖',banana:'🍌'};
 const LN=60,lpos=new Float32Array(LN*3),lseed=[...Array(LN)].map(()=>[rnd(0,6.28),rnd(.2,.92),rnd(.05,.8),rnd(.03,.15)*(Math.random()<.5?-1:1)]);
-const lgeo=new THREE.BufferGeometry;lgeo.setAttribute('position',new THREE.BufferAttribute(lpos,3));
+const lgeo=new THREE.BufferGeometry;lgeo.setAttribute('position',new THREE.BufferAttribute(lpos,3));lgeo.setDrawRange(0,14);
 const lmat=new THREE.PointsMaterial({size:2.4,transparent:true,alphaTest:.3}),critters=new THREE.Points(lgeo,lmat);critters.frustumCulled=false;scene.add(critters);let lifeFor='';
 function life(time){
  if(shown!=lifeFor){lifeFor=shown;const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');g.font='48px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(LIFE[shown]||'🐦',32,36);lmat.map?.dispose();lmat.map=new THREE.CanvasTexture(c);lmat.needsUpdate=true}
@@ -821,7 +821,7 @@ const party0=party;party=()=>{party0();jingle(me.out||me.ice?[392,330,262]:[523,
 let was={},slowMs=16,prevNow=performance.now(),checkAt=0,beat=0,ratio=Math.min(devicePixelRatio,2);
 function extras(now){const ms=Math.min(100,now-prevNow);prevNow=now;slowMs+=(ms-slowMs)*.05;
  if(now>checkAt&&!document.hidden){checkAt=now+2000;const g=save.gfx||'auto',cap=Math.min(devicePixelRatio,g=='sharp'?3:g=='fast'?1:2),low=g=='sharp'?cap:Math.min(cap,g=='fast'?.8:1.25),next=Math.max(low,Math.min(cap,slowMs>30?ratio-.25:slowMs<19?ratio+.25:ratio));if(next!=ratio){ratio=next;ren.setPixelRatio(ratio);size()}}
- critters.visible=!PHONE;if(!PHONE)life(now/1000);
+ life(now/1000);
  const on=playing&&!paused&&me;if(jetGain)jetGain.gain.setTargetAtTime(on&&me.flame.visible?(me.flame.rotation.x<2?.35:.2):0,ac.currentTime,.05);
  if(on){if(me.hook&&!was.hook||me.yankT>0&&!(was.yank>0))tone(900,.12,'sawtooth',.1,300);if(me.powerCool>(was.power||0)+1)tone(200,.3,'square',.15,900);if(me.shield>(was.shield||0)+1)tone(400,.4,'sine',.2,800);
   if(t<5&&Math.ceil(5-t)!=was.count){was.count=Math.ceil(5-t);tone(660,.1)}if(t>=15&&was.t<15){tone(180,.8,'sawtooth',.2,90);announce('🌋 It’s rising!')}if(chaos&&chaos!=was.chaos)jingle([440,554,659,880],'square')}
@@ -1159,10 +1159,10 @@ const fun0=fun;fun=dt=>{fun0(dt);for(const c of loot){if(!c.visible)continue;c.r
 // creatures with flapping wings; the old goofy ones are a setting
 const COL={normal:0x222233,summer:0xff8a3d,underground:0x3a2a3a,sky:0xffffff,space:0x9dffb0,underwater:0xffc84a,metallic:0xc9d1dc};
 const flock=new THREE.Group,body=new THREE.MeshLambertMaterial,beak=new THREE.MeshLambertMaterial({color:0xffa000}),ball=new THREE.SphereGeometry(.5,8,6),wingGeo=new THREE.BoxGeometry(1.3,.08,.6),tip=new THREE.ConeGeometry(.18,.5,6);wingGeo.translate(.65,0,0);
-for(let i=0;i<18;i++){const g=new THREE.Group,part=(geo,m,sx,sy,sz,z)=>{const k=new THREE.Mesh(geo,m);k.scale.set(sx,sy,sz);k.position.z=z;g.add(k);return k};
+for(let i=0;i<5;i++){const g=new THREE.Group,part=(geo,m,sx,sy,sz,z)=>{const k=new THREE.Mesh(geo,m);k.scale.set(sx,sy,sz);k.position.z=z;g.add(k);return k};
  part(ball,body,.8,.7,1.6,0);part(ball,body,.6,.6,.6,.85);part(tip,beak,1,1,1,1.3).rotation.x=Math.PI/2;const l=part(wingGeo,body,-1,1,1,0),r=part(wingGeo,body,1,1,1,0);
  g.userData={l,r,a:rnd(0,6.28),rad:rnd(.25,.85),h:rnd(.15,.75),s:rnd(.05,.14),f:rnd(6,11)};flock.add(g)}
-scene.add(flock);flock.visible=!PHONE;
+flock.name='flock';scene.add(flock);if(PHONE)for(const g of[...flock.children].slice(3))flock.remove(g);
 if(save.goofy===undefined)save.goofy=false;
 const gl=document.createElement('label');gl.innerHTML='<input type="checkbox" id="goofy"> Goofy old creatures';$('pause').append(gl);$('goofy').checked=save.goofy;$('goofy').onchange=e=>{save.goofy=e.target.checked;keep()};
 const life0=life;life=time=>{const old=save.goofy||shown=='winter'||shown=='banana';life0(time);critters.visible=old;flock.visible=!old;if(old)return;body.color.setHex(COL[shown]??0x888888);
@@ -1283,42 +1283,112 @@ new MutationObserver(()=>{for(const b of wheel.querySelectorAll('#ring button:no
 
 // style rewards for risky plays
 const hud=document.createElement('div');hud.id='style';hud.innerHTML='<span>STYLE</span><b></b><span></span><u></u>';document.body.append(hud);
-let total=0,mult=1,window_=0,air=0,skim=0,cool={},near=new Map,grappled=-9;
+const dead=[],life1=life;life=time=>{life1(time);const now=performance.now();for(let i=0;i<LN;i++)if(dead[i]>now)lpos[i*3+1]=-999};
+let lastJuke=-9,total=0,mult=1,window_=0,air=0,skim=0,cool={},near=new Map,grappled=-9;
 function award(name,points,key,wait){if(t<(cool[key]||0))return;cool[key]=t+wait;mult=window_>0?Math.min(5,mult+1):1;window_=6;const got=points*mult;total+=got;toast('+'+got+' '+name+(mult>1?' x'+mult:''),'#ffd23f')}
 function penalty(name,points,key,wait){if(t<(cool[key]||0))return;cool[key]=t+wait;mult=1;window_=0;total-=points;toast('-'+points+' '+name,'#ff3b5c')}
 const cheating=()=>dbg.god||dbg.fuel||dbg.freeze||dbg.nolava;
-const reset=funReset;funReset=()=>{reset();total=0;mult=1;window_=air=skim=0;cool={};near=new Map;grappled=-9};
+const reset=funReset;funReset=()=>{reset();total=0;mult=1;window_=air=skim=0;cool={};near=new Map;grappled=-9;lastJuke=-9};
 const fun0=fun;fun=dt=>{fun0(dt);window_-=dt;hud.style.display=total?'block':'none';hud.children[1].textContent=(total>0?'+':'')+total;hud.children[1].style.color=total<0?'#ff3b5c':'';hud.children[2].textContent=window_>0?'combo x'+mult:'';hud.children[3].style.width=Math.max(0,window_/6*60)+'px';
+ if(me&&!me.out&&!me.ice){const at=me.m.position,now=performance.now(),smash=(where,color)=>{spark(where,color,50,11);tone(520,.15,'square',.12,120);if(!cheating())award('Smashed one!',2,'smash',.2)};
+  const flock=scene.getObjectByName('flock');if(flock?.visible)for(const g of flock.children)if(g.visible&&g.position.distanceTo(at)<2.6){g.visible=false;setTimeout(()=>g.visible=true,30000);smash(g.position,0xffffff)}
+  if(critters.visible)for(let i=0;i<14;i++)if(!(dead[i]>now)&&Math.hypot(lpos[i*3]-at.x,lpos[i*3+1]-at.y,lpos[i*3+2]-at.z)<2.6){dead[i]=now+30000;smash(new V(lpos[i*3],lpos[i*3+1],lpos[i*3+2]),0xaaddff)}}
  if(!me||me.out||me.ice||t<6||cheating())return;const p=me.m.position,sp=me.v.length();
  if(me.hook||me.yankT>0)grappled=t;
- if(me.bump){me.bump=0;penalty('Crashed',3,'bump',1.5)}
+ if(me.bump){const hit=me.bump;me.bump=0;penalty(hit>27?'Huge crash':hit>23?'Crashed':'Bumped a wall',Math.max(1,Math.min(10,1+Math.round((hit-19)/1.5))),'bump',1)}
  if(!me.ground&&me.fuel<me.max*.2&&!stations.some(k=>k.position.y>level&&k.position.distanceTo(p)<25))me.fuel<1?penalty('Ran dry in mid-air',4,'dry',8):penalty('Low fuel, no station near',2,'low',10);
- if(t>15&&level>.5&&p.y<level+.9&&me.cls!='swimmer'&&me.shield<=0)penalty('Lava bath',5,'bath',3);
+ if((mode=='banana'||mode=='irl')&&t>15&&level>.5&&p.y<level+.9&&me.cls!='swimmer'&&me.shield<=0)penalty('Lava bath',5,'bath',3);
  const low=t>15&&level>.5&&p.y-level<3.5&&p.y>level+.8&&sp>7;skim=low?skim+dt:0;if(skim>.8){award('Lava skim',3,'lava',3);skim=0}
  if(sp>25)award('Speed demon',1,'speed',7);
  if(sp>15&&blocks.some(b=>Math.abs(p.x-b.position.x)<b.h.x+1.8&&Math.abs(p.y-b.position.y)<b.h.y+1.8&&Math.abs(p.z-b.position.z)<b.h.z+1.8))award('Threading the needle',2,'needle',5);
  if(me.tagger&&mode!='banana')return;
- for(const o of actors){if(o==me||o.out||o.ice||(mode=='banana'?!beats(o.hand,me.hand):!o.tagger))continue;const d=p.distanceTo(o.m.position);let n=near.get(o);
-  if(d<5.5&&me.shield<=0){if(!n)near.set(o,n={min:d,at:t});n.min=Math.min(n.min,d);n.at=t}
-  else if(n&&d>11){near.delete(o);if(t-n.at<2.5){n.min<3.2?award('Close shave!',6,'juke'+o.name,6):award('Juked '+(o.name||'a tagger')+'!',3,'juke'+o.name,6)}}}};
+ for(const o of actors){if(o==me||o.out||o.ice||(mode=='banana'?!beats(o.hand,me.hand):!o.tagger))continue;
+  const to=p.clone().sub(o.m.position),d=to.length(),closing=o.v.dot(to.normalize()),n=near.get(o);
+  if(!n){if(d<8&&closing>3&&me.shield<=0&&t>(cool['j'+o.name]||0))near.set(o,{min:d,at:t,heading:me.v.clone(),turn:0,passed:false,fast:o.v.length()});continue}
+  n.min=Math.min(n.min,d);if(n.heading.lengthSq()>9&&me.v.lengthSq()>9)n.turn=Math.max(n.turn,n.heading.angleTo(me.v));if(closing<-1)n.passed=true;
+  if(d>n.min+4.5&&(n.passed||n.turn>1.05)){near.delete(o);if(n.min<6){const close=n.min<3.2,sharp=n.turn>1.75,flew=n.passed&&n.fast>13,chain=t-lastJuke<3;lastJuke=t;
+     award(chain?'Double juke!':sharp&&flew?'Ankle breaker!':close?'Close shave!':sharp?'Sharp cut!':'Juked '+(o.name||'a tagger'),3+(close?3:0)+(sharp?2:0)+(flew?2:0)+(chain?3:0),'j'+o.name,3)}}
+  else if(t-n.at>3.5)near.delete(o)}};
 const cheer4=cheer;cheer=(w,l)=>{cheer4(w,l);if(cheating())return;if(w.human){if(t-grappled<1.5)award('Grapple catch',4,'gc',2);else if(!w.ground)award('Air tag',3,'at',2)}else if(l.human){near=new Map;window_=0}};
 const party1=party;party=()=>{party1();if(total){const pay=Math.max(0,total),score=total;save.coins+=pay;keep();refresh();setTimeout(()=>$('msg').textContent+=' Style: '+score+' points, +'+pay+' coins.',0);total=0}};
 })();
 </script><script>
-// lava and bots adjust to how you're doing (solo matches only)
+// lava and bots follow how this round is going; every round starts fresh
 (()=>{
-save.skill=Math.max(.6,Math.min(1.4,+save.skill||1));
-const show=()=>$('skill').textContent='Current bot skill: '+Math.round(save.skill*100)+'%';show();
+let base=null,k=1,caught=0,next=0;
+const show=()=>$('skill').textContent='Both start at normal each round and follow how you’re doing.';show();
+const start2=start;start=tag=>{start2(tag);base={...diff};k=1;caught=0;next=0};
 const reset=funReset;funReset=()=>{reset();lt=0;adapt=1};
-const fun0=fun;fun=dt=>{fun0(dt);let goal=1;
- if($('alava').checked&&!online&&me&&!me.out&&t>15){const p=me.m.position;
-  if(lastTag){const left=actors.filter(a=>!a.tagger&&!a.out&&!a.ice).length,all=Math.max(1,actors.filter(a=>!a.tagger).length);goal=left/all>1-t/len?1.5:.8}
-  else{const near=Math.min(99,...actors.filter(a=>a.tagger&&a!=me).map(a=>a.m.position.distanceTo(p)));goal=p.y-level<6||near<10?.5:p.y-level>18&&near>25?1.7:1}}
- adapt+=(goal-adapt)*Math.min(1,dt*.5)};
-const start2=start;start=tag=>{start2(tag);if(!online&&$('abot').checked){const k=save.skill;diff={...diff,speed:diff.speed*(1+(k-1)*.25),points:Math.round(diff.points*k),think:diff.think/k,hook:diff.hook/k,turn:Math.max(1,Math.min(10,diff.turn+(k-1)*6))}}};
-let done=true;const reset2=funReset;funReset=()=>{reset2();done=false};
-const party0=party;party=()=>{party0();if(done||online||!$('abot').checked||dbg.god||dbg.fuel||dbg.freeze||dbg.nolava)return;done=true;
- const won=mode=='banana'?!me.out&&!me.ice:mode=='irl'?!me.out&&!me.tagger:lastTag?!actors.some(a=>!a.tagger&&!a.out&&!a.ice):!me.out&&!me.ice&&!me.tagger&&t>=len;
- save.skill=Math.max(.6,Math.min(1.4,save.skill+(won?.08:t<len*.35?-.1:-.05)));keep();show();setTimeout(()=>$('msg').textContent+=' Bot skill now '+Math.round(save.skill*100)+'%.',0)};
+const fun0=fun;fun=dt=>{fun0(dt);if(online||ranked||!me||me.out||me.ice||!base)return;
+ const p=me.m.position,near=Math.min(99,...actors.filter(a=>a.tagger&&a!=me&&!a.out&&!a.ice).map(a=>a.m.position.distanceTo(p)));
+ let goal=k;
+ if(t>6){if(lastTag){const all=Math.max(1,actors.filter(a=>!a.tagger).length+(mode=='infect'||mode=='irl'?caught:0)),behind=caught/all-Math.min(1,t/len);goal=1+behind*.9}
+  else goal=k+(near>25?.015:near<9?-.03:0)}
+ if($('abot').checked){k+=(Math.max(.7,Math.min(1.35,goal))-k)*Math.min(1,dt*(lastTag?.25:1));
+  if(t>next){next=t+1;diff={...base,speed:base.speed*(1+(k-1)*.3),points:Math.round(base.points*k),think:base.think/k,hook:base.hook/k,turn:base.turn>=10?10:Math.max(1,Math.min(9,base.turn+(k-1)*8))}}}
+ let lava=1;if($('alava').checked&&t>15){if(lastTag)lava=caught/Math.max(1,actors.filter(a=>!a.tagger).length+caught)<t/len-.2?1.5:.8;else lava=p.y-level<6||near<10?.5:p.y-level>18&&near>25?1.7:1}
+ adapt+=(lava-adapt)*Math.min(1,dt*.5)};
+const cheer5=cheer;cheer=(w,l)=>{cheer5(w,l);if(w.human)caught++;if(l.human)k=Math.max(.7,k-.1)};
+const party0=party;party=()=>{party0();if(!online&&!ranked&&$('abot').checked&&base)setTimeout(()=>$('msg').textContent+=' Bots finished at '+Math.round(k*100)+'%.',0)};
+})();
+</script><script>
+// more looks: eyes, mouth, gloves, shoes, head size, rope, shield, trail and crosshair
+(()=>{
+const MORE={eyes:'#111111',gloves:'#f1c27d',shoes:'#222244',rope:'#ffffff',bubble:'#88ddff',cross:'#ffffff'},
+ PICK={head:['Normal','Small','Big'],mouth:['Smile','Flat','Open','Fangs','None'],trailfx:['Plain','Rainbow'],aim:['Ring','Dot','Plus','Big ring']};
+for(const[k,v]of Object.entries(MORE)){STYLE0[k]=v;save.style[k]=save.style[k]||v}
+for(const[k,v]of Object.entries(PICK)){STYLE0[k]=v[0];save.style[k]=save.style[k]||v[0]}
+const clean0=cleanStyle;cleanStyle=st=>{const o=clean0(st);if(o){for(const k in MORE)o[k]=hex(st[k],MORE[k]);for(const k in PICK)o[k]=PICK[k].includes(st[k])?st[k]:PICK[k][0]}return o};
+const size=k=>[k.scale.x*(k.geometry.parameters?.width||1),k.scale.y*(k.geometry.parameters?.height||1)];
+function face(head,st){for(const k of head.children){if(!k.isMesh||k.userData.extra)continue;const[w,h]=size(k);if(Math.abs(w-.14)<.01)k.material=mat(st.eyes);if(Math.abs(w-.3)<.01&&Math.abs(h-.07)<.01)k.visible=false}
+ if(head.userData.mouth)head.remove(head.userData.mouth);const g=new THREE.Group,y=head.children[0].position.y-.2,z=-.415;g.userData.extra=1;
+ const bit=(w,h,x,dy,c)=>g.add(shape(P(0,[x,y+dy,z],[w,h,.04],c)));
+ if(st.mouth=='Smile'){bit(.24,.06,0,0,'#7a2b2b');bit(.07,.07,-.15,.05,'#7a2b2b');bit(.07,.07,.15,.05,'#7a2b2b')}
+ else if(st.mouth=='Flat')bit(.3,.06,0,0,'#7a2b2b');else if(st.mouth=='Open')bit(.2,.18,0,0,'#4a1010');else if(st.mouth=='Fangs'){bit(.32,.07,0,0,'#4a1010');bit(.06,.1,-.09,-.06,'#ffffff');bit(.06,.1,.09,-.06,'#ffffff')}
+ head.add(g);head.userData.mouth=g}
+const dec0=decorate;decorate=(sl,st)=>{dec0(sl,st);if(!st)return;
+ for(const[i,y,c,w,d]of[[2,-.82,st.gloves,.34,.39],[3,-.82,st.gloves,.34,.39],[4,-.55,st.shoes,.4,.52],[5,-.55,st.shoes,.4,.52]]){const limb=sl[i];if(limb.userData.extra)limb.remove(limb.userData.extra);const m=shape(P(0,[0,y,i>3?-.05:0],[w,.2,d],c));m.userData.extra=1;limb.add(m);limb.userData.extra=m}
+ sl[1].scale.setScalar({Small:.75,Big:1.35}[st.head]||1);face(sl[1],st)};
+const wear0=wearStyle;wearStyle=(a,st)=>{wear0(a,st);if(!st||!a.headG)return;a.headSize={Small:.75,Big:1.35}[st.head]||1;a.rope.material.color.set(st.rope||'#ffffff');a.bubble.material.color.set(st.bubble||'#88ddff');a.bubble.material.emissive.set(st.bubble||'#88ddff').multiplyScalar(.35)};
+const dress2=dress;dress=a=>{dress2(a);if(a.style)face(a.headG,a.style)};
+const tick1=emoteTick;emoteTick=(a,dt)=>{tick1(a,dt);if(a.style?.trailfx=='Rainbow')a.trail='hsl('+Math.floor(performance.now()/8%360)+',100%,60%)'};
+function crosshair(){const st=save.style,c=$('cross').style,px={Ring:10,Dot:6,Plus:14,'Big ring':22}[st.aim]||10;c.width=c.height=px+'px';c.margin=-(px/2+2)+'px';c.borderColor=st.cross;c.borderWidth=st.aim=='Plus'?'0':'2px';
+ c.borderRadius='50%';c.background=st.aim=='Dot'?st.cross:st.aim=='Plus'?`linear-gradient(${st.cross},${st.cross}) center/100% 2px no-repeat,linear-gradient(${st.cross},${st.cross}) center/2px 100% no-repeat`:'none';if(st.aim=='Plus')c.borderRadius='0'}
+const col=(k,n)=>`<label>${n}<input type="color" data-s="${k}"></label>`,sel=(k,n)=>`<label>${n}<select data-s="${k}">${PICK[k].map(v=>`<option>${v}</option>`).join('')}</select></label>`;
+$('spane').insertAdjacentHTML('beforeend','<b>Face and body</b>'+sel('head','Head size')+sel('mouth','Mouth')+col('eyes','Eyes')+col('gloves','Gloves')+col('shoes','Shoes')+'<b>Effects</b>'+sel('trailfx','Jet trail')+col('rope','Grapple rope')+col('bubble','Shield bubble')+sel('aim','Crosshair')+col('cross','Crosshair colour'));
+for(const e of $('spane').querySelectorAll('[data-s]'))if(e.dataset.s in MORE||e.dataset.s in PICK)e.value=save.style[e.dataset.s];
+$('spane').addEventListener('input',()=>{crosshair();decorate(slots,save.style)});crosshair();decorate(slots,save.style);
+})();
+</script><style>#queue{display:none;flex-direction:column;gap:5px;align-items:center;margin-bottom:4px}#menu[data-tab=lobby] .wrap>#queue{display:flex!important;order:1;margin-top:auto}#menu[data-tab=lobby] .play{margin-top:6px!important}#queue:has(+.play[style*="display: none"]){display:none!important}
+#queue div{display:flex;gap:6px;background:#0b0f33cc;border-radius:30px;padding:4px}#menu #queue button{margin:0;padding:8px 22px;border:0;border-radius:24px;background:none;color:#fff;font:700 15px 'Chakra Petch',sans-serif;text-transform:uppercase}#menu #queue button.on{background:#ffd23f;color:#141b3a}
+#rankline{background:#0b0f33cc;border-radius:12px;padding:4px 12px;font-size:13px;font-weight:700;text-align:center}</style>
+<script>
+// ranked: fixed fair rules, stronger bots, rank points
+(()=>{
+const TIERS=['Bronze','Silver','Gold','Platinum','Diamond','Champion'],tier=()=>Math.min(5,Math.floor((save.rp||0)/100));
+save.rp=Math.max(0,+save.rp||0);
+const q=document.createElement('div');q.id='queue';q.innerHTML='<div><button data-q="0">Casual</button><button data-q="1">Ranked</button></div><span id="rankline"></span>';document.querySelector('.play').before(q);
+function show(){for(const b of q.querySelectorAll('button'))b.classList.toggle('on',+b.dataset.q==(save.queue||0));$('rankline').textContent=save.queue?`${TIERS[tier()]} · ${save.rp} RP · Classic 6 v 2, Normal class, no power-ups`:'';$('rankline').style.display=save.queue?'':'none'}
+for(const b of q.querySelectorAll('button'))b.onclick=()=>{save.queue=+b.dataset.q;keep();show()};
+let voided=false,tags=0;
+function settle(change,why){ranked=false;save.rankedOpen=false;const before=tier();save.rp=Math.max(0,save.rp+change);keep();show();
+ return ` ${why} ${change>0?'+':''}${change} RP. ${tier()>before?'Promoted to ':tier()<before?'Dropped to ':''}${TIERS[tier()]} ${save.rp} RP.`}
+if(save.rankedOpen)$('msg').textContent='You left a ranked match.'+settle(-20,'');
+const start0=start;start=tag=>{
+ if(ranked)settle(-20,'');
+ if(online||!save.queue){start0(tag);return}
+ const want={mode:'normal',nr:6,nt:2,size:60,lv:1,len:120},old={};for(const k in want){old[k]=$(k).value;$(k).value=want[k]}
+ const boxes=[$('pups').checked,$('wild').checked],keepSave={cls:save.cls,lvl:save.lvl,xp:save.xp,shields:save.shields};
+ $('pups').checked=$('wild').checked=false;Object.assign(save,{cls:'normal',lvl:{},xp:{},shields:1});for(const k in dbg)dbg[k]=false;
+ ranked=true;voided=false;tags=0;
+ try{start0(tag)}finally{Object.assign(save,keepSave);[$('pups').checked,$('wild').checked]=boxes;for(const k in old)$(k).value=old[k]}
+ const n=tier();diff={speed:13.5+n*.35,points:40+n*5,think:.25-n*.025,hook:2.8-n*.25,turn:Math.min(10,6+n*.7)};
+ save.rankedOpen=true;keep();toast('🏆 Ranked · '+TIERS[n],'#ffd23f')};
+const cheer0=cheer;cheer=(w,l)=>{cheer0(w,l);if(w.human)tags++};
+const party0=party;party=()=>{party0();if(!ranked)return;if(voided){ranked=false;save.rankedOpen=false;keep();return setTimeout(()=>$('msg').textContent+=' Debug menu used, so no RP change.',0)}
+ const won=lastTag?!actors.some(a=>!a.tagger&&!a.out):!me.out&&t>=len,change=won?30:lastTag?-20+Math.min(15,tags*3):-20+Math.min(15,Math.floor(t/len*20)),text=settle(change,won?'Ranked win:':'Ranked loss:');setTimeout(()=>$('msg').textContent+=text,0)};
+$('quit').addEventListener('click',()=>{if(ranked)$('msg').textContent='You left a ranked match.'+settle(-20,'')});
+const debug0=showDebug;showDebug=on=>{if(on&&ranked)voided=true;debug0(on)};
+show();
 })();
 </script></body></html>
