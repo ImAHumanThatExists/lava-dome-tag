@@ -490,7 +490,7 @@ function poll(dt){
   if(hit(13))playEmote();if(hit(14)||hit(15))playEmote(hit(15)?1:-1);
   if(hit(4)||hit(5))choose((me.hand+(hit(5)?1:2))%3)}
  else if((menuWait-=dt)<=0){
-  const root=$('debug').style.display=='flex'?'#debug':studioOn?'#studio':paused?'#pause':'#menu';
+  const root=$('summary')?.style.display=='flex'?'#summary':$('debug').style.display=='flex'?'#debug':studioOn?'#studio':paused?'#pause':'#menu';
   const list=[...document.querySelectorAll(['button','select','input','summary'].map(x=>root+' '+x).join())].filter(e=>!e.disabled&&e.offsetParent&&!e.closest('#tabs,#ltabs'));
   let i=list.indexOf(document.activeElement);const up=down[12]||pad.y<-.5,dn=down[13]||pad.y>.5,lf=down[14]||pad.x<-.5,rt=down[15]||pad.x>.5,focus=j=>{i=(j+list.length)%list.length;list[i]?.focus({focusVisible:true});list[i]?.scrollIntoView({block:'nearest'})};
   navAt-=dt;if(!(up||dn||lf||rt))navAt=0;
@@ -510,7 +510,7 @@ function poll(dt){
    else{const t=tb[(j+tb.length)%tb.length];t.click();if(t.dataset.t=='locker'){const sub=tabs('#ltabs button');sub[d>0?0:sub.length-1]?.click()}}
    document.activeElement?.blur();menuWait=.15}
   if(hit(0)){if(list[i])list[i].click();else if(root=='#menu')$('run').click()}
-  if(hit(1)){if(root=='#debug')showDebug(false);else if(studioOn)$('done').click();else if(paused)setPause(false)}
+  if(hit(1)){if(root=='#summary')$('sumclose').click();else if(root=='#debug')showDebug(false);else if(studioOn)$('done').click();else if(paused)setPause(false)}
   if(root=='#menu'){if(hit(2))$('cosbtn').click();if(hit(3))$('emo').click()}
   if(hit(9)){if(paused)setPause(false);else if(root=='#menu')start(lastTag)}}
  prev=down}
@@ -1363,32 +1363,68 @@ $('spane').addEventListener('input',()=>{crosshair();decorate(slots,save.style)}
 #queue div{display:flex;gap:6px;background:#0b0f33cc;border-radius:30px;padding:4px}#menu #queue button{margin:0;padding:8px 22px;border:0;border-radius:24px;background:none;color:#fff;font:700 15px 'Chakra Petch',sans-serif;text-transform:uppercase}#menu #queue button.on{background:#ffd23f;color:#141b3a}
 #rankline{background:#0b0f33cc;border-radius:12px;padding:4px 12px;font-size:13px;font-weight:700;text-align:center}</style>
 <script>
-// ranked: fixed fair rules, stronger bots, rank points
+// ranked: six placement matches, then RP based on how well you play
+let rankNote=null,roundScore=()=>0;
 (()=>{
 const TIERS=['Bronze','Silver','Gold','Platinum','Diamond','Champion'],tier=()=>Math.min(5,Math.floor((save.rp||0)/100));
-save.rp=Math.max(0,+save.rp||0);
+save.rp=Math.max(0,+save.rp||0);save.placed=Array.isArray(save.placed)?save.placed:[];
+const placing=()=>save.placed.length<6,level=()=>placing()?save.placed.length:tier();
 const q=document.createElement('div');q.id='queue';q.innerHTML='<div><button data-q="0">Casual</button><button data-q="1">Ranked</button></div><span id="rankline"></span>';document.querySelector('.play').before(q);
-function show(){for(const b of q.querySelectorAll('button'))b.classList.toggle('on',+b.dataset.q==(save.queue||0));$('rankline').textContent=save.queue?`${TIERS[tier()]} · ${save.rp} RP · Classic 6 v 2, Normal class, no power-ups`:'';$('rankline').style.display=save.queue?'':'none'}
+function show(){for(const b of q.querySelectorAll('button'))b.classList.toggle('on',+b.dataset.q==(save.queue||0));
+ $('rankline').textContent=placing()?`Finding your rank: match ${save.placed.length+1} of 6, against ${TIERS[level()]} bots`:`${TIERS[tier()]} · ${save.rp} RP · Classic 6 v 2, Normal class`;$('rankline').style.display=save.queue?'':'none'}
 for(const b of q.querySelectorAll('button'))b.onclick=()=>{save.queue=+b.dataset.q;keep();show()};
-let voided=false,tags=0;
-function settle(change,why){ranked=false;save.rankedOpen=false;const before=tier();save.rp=Math.max(0,save.rp+change);keep();show();
- return ` ${why} ${change>0?'+':''}${change} RP. ${tier()>before?'Promoted to ':tier()<before?'Dropped to ':''}${TIERS[tier()]} ${save.rp} RP.`}
-if(save.rankedOpen)$('msg').textContent='You left a ranked match.'+settle(-20,'');
+let voided=false;
+// placements weigh the harder bot levels more
+function settle(score,won){ranked=false;save.rankedOpen=false;let out;
+ if(placing()){save.placed.push(score);const n=save.placed.length;
+  if(n<6)out={line:`Placement ${n} of 6 done`,extra:`Next: ${TIERS[n]} bots`};
+  else{save.rp=Math.round(save.placed.reduce((a,v,i)=>a+v*(i+1),0)/21*5.5);out={line:`Your rank: ${TIERS[tier()]}`,extra:`${save.rp} RP`}}}
+ else{const before=tier(),change=Math.round(won?15+score*.25:-25+score*.3);save.rp=Math.max(0,save.rp+change);
+  out={line:`${change>0?'+':''}${change} RP`,extra:`${tier()>before?'Promoted to ':tier()<before?'Dropped to ':''}${TIERS[tier()]} · ${save.rp} RP`}}
+ keep();show();return out}
+const left=()=>{const o=settle(0,false);$('msg').textContent=`You left a ranked match. ${o.line}. ${o.extra}.`};
+if(save.rankedOpen)left();
 const start0=start;start=tag=>{
- if(ranked)settle(-20,'');
+ if(ranked)settle(0,false);
  if(online||!save.queue){start0(tag);return}
  const want={mode:'normal',nr:6,nt:2,size:60,lv:1,len:120},old={};for(const k in want){old[k]=$(k).value;$(k).value=want[k]}
  const boxes=[$('pups').checked,$('wild').checked],keepSave={cls:save.cls,lvl:save.lvl,xp:save.xp,shields:save.shields};
  $('pups').checked=$('wild').checked=false;Object.assign(save,{cls:'normal',lvl:{},xp:{},shields:1});for(const k in dbg)dbg[k]=false;
- ranked=true;voided=false;tags=0;
+ ranked=true;voided=false;
  try{start0(tag)}finally{Object.assign(save,keepSave);[$('pups').checked,$('wild').checked]=boxes;for(const k in old)$(k).value=old[k]}
- const n=tier();diff={speed:13.5+n*.35,points:40+n*5,think:.25-n*.025,hook:2.8-n*.25,turn:Math.min(10,6+n*.7)};
- save.rankedOpen=true;keep();toast('🏆 Ranked · '+TIERS[n],'#ffd23f')};
-const cheer0=cheer;cheer=(w,l)=>{cheer0(w,l);if(w.human)tags++};
-const party0=party;party=()=>{party0();if(!ranked)return;if(voided){ranked=false;save.rankedOpen=false;keep();return setTimeout(()=>$('msg').textContent+=' Debug menu used, so no RP change.',0)}
- const won=lastTag?!actors.some(a=>!a.tagger&&!a.out):!me.out&&t>=len,change=won?30:lastTag?-20+Math.min(15,tags*3):-20+Math.min(15,Math.floor(t/len*20)),text=settle(change,won?'Ranked win:':'Ranked loss:');setTimeout(()=>$('msg').textContent+=text,0)};
-$('quit').addEventListener('click',()=>{if(ranked)$('msg').textContent='You left a ranked match.'+settle(-20,'')});
+ const n=level();diff={speed:13.5+n*.35,points:40+n*5,think:.25-n*.025,hook:2.8-n*.25,turn:Math.min(10,6+n*.7)};
+ save.rankedOpen=true;keep();toast('🏆 '+(placing()?'Placement · ':'Ranked · ')+TIERS[n]+' bots','#ffd23f')};
+const party0=party;party=()=>{party0();rankNote=null;if(!ranked)return;
+ if(voided){ranked=false;save.rankedOpen=false;keep();rankNote={line:'No RP change',extra:'The debug menu was used'};return}
+ const won=lastTag?!actors.some(a=>!a.tagger&&!a.out):!me.out&&t>=len;rankNote=settle(roundScore(won),won)};
+$('quit').addEventListener('click',()=>{if(ranked)left()});
 const debug0=showDebug;showDebug=on=>{if(on&&ranked)voided=true;debug0(on)};
 show();
+})();
+</script>
+<style>#summary{position:fixed;inset:0;z-index:2;display:none;align-items:center;justify-content:center;background:#05031acc;padding:16px;overflow:auto}
+#sumcard{width:min(420px,100%);max-height:100%;overflow:auto;background:linear-gradient(#1d1650,#0b0f33);border:2px solid #ffd23f;border-radius:20px;padding:18px;text-align:center;box-shadow:0 0 40px #ff6a0066;animation:pop .35s}
+#sumcard h2{display:block;border:0;margin:0;font-size:30px!important;color:#ffd23f}#sumgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}#sumgrid div{background:#ffffff12;border-radius:12px;padding:8px}#sumgrid b{display:block;font-size:22px}#sumgrid small{opacity:.75}
+#sumrank{background:#ffd23f22;border-radius:12px;padding:10px;margin-bottom:12px}#sumrank b{display:block;font-size:24px;color:#ffd23f}#sumclose{width:100%;padding:12px;border:0;border-radius:12px;background:#3ee6e0;color:#141b3a;font:700 17px 'Chakra Petch',sans-serif}#sumclose:focus-visible{outline:3px solid #fff}</style>
+<script>
+// round summary
+(()=>{
+const box=document.createElement('div');box.id='summary';box.innerHTML='<div id="sumcard"><h2 id="sumtitle"></h2><div id="sumsub"></div><div id="sumgrid"></div><div id="sumrank"></div><button id="sumclose">Close</button></div>';document.body.append(box);
+$('sumclose').onclick=()=>box.style.display='none';
+let st={},open=false;const fresh=()=>({tags:0,jukes:0,crashes:0,dist:0,air:0,coins:save.coins});
+const reset=funReset;funReset=()=>{reset();st=fresh();open=true;box.style.display='none';$('style').children[1].textContent=''};
+const fun0=fun;fun=dt=>{fun0(dt);if(me&&!me.out&&!me.ice){st.dist+=Math.hypot(me.v.x,me.v.z)*dt;if(!me.ground)st.air+=dt}};
+const toast0=window.toast;window.toast=(text,color)=>{if(/^\+\d+ (Juked|Double juke|Ankle|Close shave|Sharp)/.test(text))st.jukes++;if(/^-\d+ .*(crash|wall)/i.test(text))st.crashes++;toast0(text,color)};
+const cheer0=cheer;cheer=(w,l)=>{cheer0(w,l);if(w.human)st.tags++};
+// 0 to 100: what counts depends on your side
+roundScore=won=>{const time=Math.min(1,t/len),v=lastTag?st.tags/6*65+(won?20+(1-time)*15:0):time*60+(won?20:0)+Math.min(20,st.jukes*5);return Math.round(Math.max(0,Math.min(100,v-st.crashes*3)))};
+const party0=party;party=()=>{party0();if(!open)return;open=false;
+ const won=mode=='banana'?!me.out&&!me.ice:mode=='irl'?!me.out&&!me.tagger:lastTag?!actors.some(a=>!a.tagger&&!a.out&&!a.ice):!me.out&&!me.ice&&!me.tagger&&t>=len,score=roundScore(won),time=Math.floor(t),style=$('style').children[1].textContent||'0';
+ setTimeout(()=>{if(playing)return;
+  $('sumtitle').textContent=won?'Victory!':'Round over';$('sumsub').textContent=(lastTag?'Tagger':'Runner')+' · '+Math.floor(time/60)+':'+String(time%60).padStart(2,'0')+' played';
+  const cells=[[score+'/100','Performance'],lastTag?[st.tags,'Tags']:[st.jukes,'Jukes'],[style,'Style points'],[st.crashes,'Crashes'],[Math.round(st.dist)+' m','Travelled'],[Math.round(st.air)+' s','In the air'],['+'+Math.max(0,save.coins-st.coins),'Coins earned']];
+  $('sumgrid').textContent='';for(const[v,n]of cells){const d=document.createElement('div');d.innerHTML='<b></b><small></small>';d.firstChild.textContent=v;d.lastChild.textContent=n;$('sumgrid').append(d)}
+  $('sumrank').style.display=rankNote?'':'none';$('sumrank').textContent='';if(rankNote){const b=document.createElement('b');b.textContent=rankNote.line;$('sumrank').append(b,rankNote.extra)}
+  box.style.display='flex'},60)};
 })();
 </script></body></html>
